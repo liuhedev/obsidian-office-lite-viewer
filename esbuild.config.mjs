@@ -1,9 +1,22 @@
 import { build, context } from 'esbuild';
+import { readFile } from 'node:fs/promises';
 
 // Bundle the parser as a self-contained worker; no CDN or network is used at runtime.
 const parser = await build({
   entryPoints: ['src/parser.worker.ts'], bundle: true, write: false,
   format: 'iife', platform: 'browser', target: 'es2020', minify: true,
+  plugins: [{
+    name: 'xlsx-relationship-prefix',
+    setup(builder) {
+      builder.onLoad({ filter: /[/\\]xlsx[/\\]xlsx\.mjs$/ }, async ({ path }) => {
+        const source = await readFile(path, 'utf8');
+        // SheetJS 0.20.3 skips valid prefixed Relationship tags, leaving worksheets empty.
+        const original = "if (y[0] === '<Relationship')";
+        if (!source.includes(original)) throw new Error('Recheck the SheetJS relationship-prefix fix after upgrading.');
+        return { contents: source.replace(original, 'if (/^<(?:[\\w.-]+:)?Relationship$/.test(y[0]))'), loader: 'js' };
+      });
+    },
+  }],
 });
 const options = {
   entryPoints: ['src/main.ts'], bundle: true, outfile: 'main.js',
